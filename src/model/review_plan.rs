@@ -327,6 +327,30 @@ mod tests {
     }
 
     #[test]
+    fn should_parse_shipped_example_plan() {
+        let json = include_str!("../../examples/review-plan.json");
+        let plan = parse_and_validate(json).expect("examples/review-plan.json should be valid");
+        let pr = plan
+            .pr
+            .as_ref()
+            .expect("example plan should have a pr block");
+        assert_eq!(pr.number, Some(512));
+        assert_eq!(pr.base.as_deref(), Some("main"));
+        assert_eq!(plan.taxonomy.as_deref(), Some("api-service"));
+        assert_eq!(plan.sections.len(), 2);
+        assert!(
+            plan.sections.iter().all(|section| section.steps.len() == 2),
+            "example plan should keep 2 steps per section"
+        );
+        let first_step = &plan.sections[0].steps[0];
+        assert_eq!(first_step.file, "api/ratelimit/bucket.go");
+        assert_eq!(first_step.hunks[0].start, 18);
+        assert_eq!(first_step.context_refs.len(), 1);
+        assert_eq!(plan.sections[1].steps[0].hunks.len(), 2);
+        assert_eq!(plan.unassigned_files.len(), 2);
+    }
+
+    #[test]
     fn should_error_when_plan_file_is_missing() {
         let err = ReviewPlan::load(Path::new("/nonexistent/tuicr-review-plan.json"))
             .expect_err("missing file should error");

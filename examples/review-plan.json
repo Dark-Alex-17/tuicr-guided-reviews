@@ -1,0 +1,64 @@
+{
+  "pr": {
+    "number": 512,
+    "title": "Add rate limiting to the public API",
+    "url": "https://example.com/acme/api/pull/512",
+    "base": "main",
+    "head_sha": "0f3c2a1d9e8b7c6a5f4e3d2c1b0a9f8e7d6c5b4a",
+    "summary": "Introduces a token-bucket rate limiter and wires it into the request middleware."
+  },
+  "generated_at": "2026-08-20T12:00:00Z",
+  "taxonomy": "api-service",
+  "sections": [
+    {
+      "id": "limiter-core",
+      "title": "Act 1: The rate limiter itself",
+      "rationale": "Understand the new data structure before seeing where it is used.",
+      "steps": [
+        {
+          "id": "limiter-core-1",
+          "file": "api/ratelimit/bucket.go",
+          "hunks": [{ "start": 18, "end": 74 }],
+          "subtitle": "Token bucket: capacity, refill rate, and the take() fast path.",
+          "context_refs": [
+            {
+              "file": "api/ratelimit/clock.go",
+              "lines": { "start": 5, "end": 22 },
+              "why": "The injectable clock the bucket refills against."
+            }
+          ]
+        },
+        {
+          "id": "limiter-core-2",
+          "file": "api/ratelimit/bucket_test.go",
+          "subtitle": "Refill-boundary tests pin the fairness behavior under burst load."
+        }
+      ]
+    },
+    {
+      "id": "wiring",
+      "title": "Act 2: Wiring into the middleware chain",
+      "steps": [
+        {
+          "id": "wiring-1",
+          "file": "api/middleware/ratelimit.go",
+          "hunks": [
+            { "start": 12, "end": 40 },
+            { "start": 88, "end": 103 }
+          ],
+          "subtitle": "Per-client keying and the 429 response path."
+        },
+        {
+          "id": "wiring-2",
+          "file": "api/server.go",
+          "hunks": [{ "start": 61, "end": 66 }],
+          "subtitle": "The limiter is mounted before auth so unauthenticated floods are cheap."
+        }
+      ]
+    }
+  ],
+  "unassigned_files": [
+    { "file": "go.sum", "reason": "generated" },
+    { "file": "docs/api.md", "reason": "doc-only wording tweaks" }
+  ]
+}

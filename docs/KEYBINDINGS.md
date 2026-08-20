@@ -254,6 +254,8 @@ marked reviewed. While a step is active, a one-line banner above the diff shows
 (no wrapping — tuicr warns at either end), and `:tour hide` dismisses the banner. Steps whose
 file is not part of the current diff warn instead of jumping.
 
+The plan-file format itself is documented in [REVIEW_PLAN.md](REVIEW_PLAN.md).
+
 ## Ask an agent
 
 With `[agent] command` set in `config.toml` (see [docs/CONFIG.md](CONFIG.md#agent)), select
