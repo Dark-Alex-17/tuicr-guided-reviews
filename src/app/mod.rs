@@ -580,6 +580,8 @@ pub enum InputMode {
     MessageDetails,
     /// View of the active review's pending local-draft comments.
     Summary,
+    /// Guided review tour panel driven by a `--plan-file` review plan.
+    Tour,
     Confirm,
     CommitSelect,
     VisualSelect,
@@ -1684,6 +1686,25 @@ pub struct SummaryState {
     pub(crate) selection_needs_scroll: bool,
 }
 
+/// Resolved diff location of one tour step. Absent when the step's file is
+/// not in the loaded diff or is hidden by the file-tree filters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TourTarget {
+    pub file_idx: usize,
+    /// New-side anchor line: the step's first hunk start, else the file's
+    /// first valid new-side line. `None` jumps to the file header only.
+    pub line: Option<u32>,
+}
+
+/// Step shown in the subtitle banner above the diff while touring.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TourBanner {
+    pub step_number: usize,
+    pub step_count: usize,
+    pub section_title: String,
+    pub subtitle: String,
+}
+
 /// Scroll and selection state for the guided-review tour.
 #[derive(Debug, Default)]
 pub struct TourState {
@@ -1691,9 +1712,13 @@ pub struct TourState {
     pub scroll_offset: usize,
     pub viewport_height: usize,
     pub total_lines: usize,
+    /// Exclusive rendered-line ranges for each step, in flat step order.
+    pub item_ranges: Vec<(usize, usize)>,
+    /// Jump targets in the same order as `item_ranges`. A target is absent
+    /// when the step's file is not in the current diff or is filtered out.
+    pub targets: Vec<Option<TourTarget>>,
     /// Flat step index of the step the user last jumped to.
     pub current_step: Option<usize>,
-    #[allow(dead_code)]
     pub(crate) selection_needs_scroll: bool,
 }
 
@@ -1787,6 +1812,7 @@ mod reviewed;
 mod search;
 mod session;
 mod submit;
+mod tour;
 mod tree;
 mod visual;
 

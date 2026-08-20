@@ -88,6 +88,10 @@ const COMMAND_SPECS: &[CommandSpec] = &[
     ),
     CommandSpec::new(&["submit draft"], CommandKind::Submit(SubmitEvent::Draft)),
     CommandSpec::new(&["summary"], CommandKind::Summary),
+    CommandSpec::new(&["tour"], CommandKind::Tour),
+    CommandSpec::new(&["tour next"], CommandKind::TourNext),
+    CommandSpec::new(&["tour prev"], CommandKind::TourPrev),
+    CommandSpec::new(&["tour hide"], CommandKind::TourHide),
     CommandSpec::new(
         &["comments unresolved"],
         CommandKind::Comments(PrCommentsVisibility::Unresolved),
@@ -133,6 +137,10 @@ enum CommandKind {
     Help,
     MessageDetails,
     Summary,
+    Tour,
+    TourNext,
+    TourPrev,
+    TourHide,
     Version,
     Update,
     SetWrap,
@@ -182,6 +190,7 @@ pub fn handle_mouse_event(app: &mut App, event: MouseEvent) {
             match app.input_mode {
                 InputMode::Help | InputMode::MessageDetails => handle_help_action(app, action),
                 InputMode::Summary => handle_summary_action(app, action),
+                InputMode::Tour => handle_tour_action(app, action),
                 InputMode::CommitSelect | InputMode::Normal if over_commit_list => {
                     wheel_commit_list(app, scroll_up);
                 }
@@ -606,6 +615,35 @@ pub fn handle_summary_action(app: &mut App, action: Action) {
     }
 }
 
+/// Handle selection, scrolling, activation, and dismissal in the guided-tour
+/// panel.
+pub fn handle_tour_action(app: &mut App, action: Action) {
+    match action {
+        Action::CursorDown(n) => app.tour_select_down(n),
+        Action::CursorUp(n) => app.tour_select_up(n),
+        Action::HalfPageDown => {
+            app.tour_scroll_down(app.tour_state.viewport_height / 2);
+        }
+        Action::HalfPageUp => {
+            app.tour_scroll_up(app.tour_state.viewport_height / 2);
+        }
+        Action::PageDown => app.tour_scroll_down(app.tour_state.viewport_height),
+        Action::PageUp => app.tour_scroll_up(app.tour_state.viewport_height),
+        Action::GoToTop => app.tour_select_first(),
+        Action::GoToBottom => app.tour_select_last(),
+        Action::MouseScrollDown(n) => app.tour_scroll_down(n),
+        Action::MouseScrollUp(n) => app.tour_scroll_up(n),
+        Action::SubmitInput => {
+            // Re-resolves the step against the current diff and warns when the
+            // step's file is absent, so no target pre-check is needed here.
+            app.jump_to_plan_step(app.tour_state.selected);
+        }
+        Action::ExitMode => app.exit_tour_mode(),
+        Action::Quit => app.should_quit = true,
+        _ => {}
+    }
+}
+
 /// Handle actions in Command mode (text input for :commands)
 pub fn handle_command_action(app: &mut App, action: Action) {
     match action {
@@ -892,6 +930,27 @@ fn dispatch_command(app: &mut App, kind: CommandKind) -> CommandAfterDispatch {
             app.exit_command_mode();
             app.enter_summary_mode();
             CommandAfterDispatch::KeepMode
+        }
+        CommandKind::Tour => {
+            // See Help above: leave command mode before toggling the panel so
+            // the common post-dispatch cleanup cannot clobber Tour.
+            app.exit_command_mode();
+            app.toggle_tour_panel();
+            CommandAfterDispatch::KeepMode
+        }
+        CommandKind::TourNext => {
+            app.exit_command_mode();
+            app.tour_next_step();
+            CommandAfterDispatch::KeepMode
+        }
+        CommandKind::TourPrev => {
+            app.exit_command_mode();
+            app.tour_prev_step();
+            CommandAfterDispatch::KeepMode
+        }
+        CommandKind::TourHide => {
+            app.tour_hide_banner();
+            CommandAfterDispatch::ExitCommandMode
         }
         CommandKind::Version => {
             app.set_message(format!("tuicr v{}", env!("CARGO_PKG_VERSION")));

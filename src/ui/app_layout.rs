@@ -10,7 +10,9 @@ use crate::ui::diff_view::render_diff_view;
 use crate::ui::file_list::render_file_list;
 use crate::ui::inline_commit_selector::render_inline_commit_selector;
 use crate::ui::selector::render_commit_select;
-use crate::ui::{comment_panel, help_popup, status_bar, styles, submit_modals, summary_popup};
+use crate::ui::{
+    comment_panel, help_popup, status_bar, styles, submit_modals, summary_popup, tour_panel,
+};
 
 const FILE_LIST_MIN_HEIGHT: u16 = 4;
 const COMMENT_NAVIGATOR_MIN_HEIGHT: u16 = 4;
@@ -111,7 +113,25 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 }
 
 fn render_main_content(frame: &mut Frame, app: &mut App, area: Rect) {
-    let content_area = if app.input_mode != InputMode::Summary && app.has_inline_commit_selector() {
+    // Tour subtitle banner: a one-line strip above everything else while a
+    // tour step is active and the diff is interactive.
+    let area = if matches!(app.input_mode, InputMode::Normal | InputMode::VisualSelect)
+        && area.height > 1
+        && app.tour_banner().is_some()
+    {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(1), Constraint::Min(0)])
+            .split(area);
+        tour_panel::render_tour_banner(frame, app, chunks[0]);
+        chunks[1]
+    } else {
+        area
+    };
+
+    let content_area = if !matches!(app.input_mode, InputMode::Summary | InputMode::Tour)
+        && app.has_inline_commit_selector()
+    {
         let selector_height = (app.review_commits.len() as u16 + 2).min(8); // N items + 2 borders, capped
         let chunks = Layout::default()
             .direction(Direction::Vertical)
@@ -174,6 +194,8 @@ fn render_content_view(frame: &mut Frame, app: &mut App, area: Rect) {
     app.diff_area = Some(area);
     if app.input_mode == InputMode::Summary {
         summary_popup::render_summary(frame, app, area);
+    } else if app.input_mode == InputMode::Tour {
+        tour_panel::render_tour(frame, app, area);
     } else {
         render_diff_view(frame, app, area);
     }

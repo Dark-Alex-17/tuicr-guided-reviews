@@ -171,6 +171,18 @@ pub fn help_indicator_style(theme: &Theme) -> Style {
     Style::default().fg(theme.help_indicator).bg(theme.panel_bg)
 }
 
+/// Chip-like strip for the tour subtitle banner above the diff.
+pub fn tour_banner_style(theme: &Theme) -> Style {
+    Style::default()
+        .fg(theme.fg_primary)
+        .bg(theme.section_highlight_bg())
+}
+
+/// The `Tour [i/N]` prefix inside the banner.
+pub fn tour_banner_tag_style(theme: &Theme) -> Style {
+    tour_banner_style(theme).add_modifier(Modifier::BOLD)
+}
+
 pub fn range_bar_style(theme: &Theme) -> Style {
     Style::default().fg(theme.border_focused)
 }

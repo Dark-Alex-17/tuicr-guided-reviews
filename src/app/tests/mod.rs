@@ -17,5 +17,6 @@ mod scroll_tests;
 mod single_file_view_tests;
 mod submit_flow_tests;
 mod target_selector_tests;
+mod tour_tests;
 mod tree_tests;
 mod visual_selection_tests;

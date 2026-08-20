@@ -746,6 +746,27 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
         ]),
         Line::from(vec![
             Span::styled(
+                "  :tour     ",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("Guided tour of the loaded review plan (--plan-file)"),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                "  :tour next/prev",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("  Jump to the next / previous tour step"),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                "  :tour hide",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("  Hide the tour step banner"),
+        ]),
+        Line::from(vec![
+            Span::styled(
                 "  :stage    ",
                 Style::default().add_modifier(Modifier::BOLD),
             ),

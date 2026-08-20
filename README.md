@@ -81,6 +81,7 @@ tuicr pr 125                # GitHub PR, or Bitbucket PR
 tuicr mr 125                # GitLab MR
 tuicr tui pr 125            # GitHub PR via explicit TUI subcommand
 tuicr tui mr 125            # GitLab MR via explicit TUI subcommand
+tuicr --plan-file plan.json # Guided review tour from an agent-written plan
 tuicr --stdout              # Pipe the review to stdout
 tuicr review list           # List saved local review sessions
 tuicr update                # Update the active installation
@@ -100,6 +101,11 @@ the view scrolls automatically to keep it visible. Press `Enter` to jump to the 
 in the continuous diff, leaving single-file view if necessary, or `Esc` to return to the diff. If
 its file or hunk is already marked reviewed, tuicr reveals the target without clearing that
 reviewed state.
+Pass `--plan-file review-plan.json` to follow a guided review tour written by an external tool or
+agent: `:tour` lists the plan's sections and steps, `Enter` jumps to a step's location in the
+diff, `:tour next` / `:tour prev` walk the plan from anywhere, and a one-line banner above the
+diff narrates the current step (`:tour hide` dismisses it). Steps whose file is not part of the
+current diff warn instead of jumping.
 Auto-detects git, jj, or mercurial.
 
 ## How it compares
