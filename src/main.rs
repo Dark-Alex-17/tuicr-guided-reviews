@@ -97,6 +97,18 @@ fn main() -> anyhow::Result<()> {
         }
     });
     startup_warnings.extend(config_outcome.warnings);
+
+    let review_plan = match cli_args.plan_file.as_deref() {
+        Some(path) => match tuicr::model::ReviewPlan::load(std::path::Path::new(path)) {
+            Ok(plan) => Some(plan),
+            Err(msg) => {
+                eprintln!("Error: {msg}");
+                std::process::exit(1);
+            }
+        },
+        None => None,
+    };
+
     let (mut theme, theme_warnings) = profile::time("startup.resolve_theme", || {
         resolve_theme_with_config(
             cli_args.theme,
@@ -220,6 +232,7 @@ fn main() -> anyhow::Result<()> {
                     .repo_url
                     .as_deref()
                     .and_then(tuicr::forge::parse_any_remote_url),
+                review_plan,
             },
         )
     }) {

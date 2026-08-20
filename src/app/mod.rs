@@ -15,7 +15,7 @@ use crate::forge::traits::{ForgeBackend, ForgeRepository};
 use crate::model::review::FileReview;
 use crate::model::{
     ClearScope, Comment, CommentType, DiffFile, DiffHunk, DiffLine, FileStatus, LineOrigin,
-    LineRange, LineSide, ReviewSession, SessionDiffSource,
+    LineRange, LineSide, ReviewPlan, ReviewSession, SessionDiffSource,
 };
 use crate::persistence::load_latest_session_for_context;
 use crate::review_store::{AddCommentRequest, CommentTarget, add_comment_to_session};
@@ -1128,6 +1128,9 @@ pub struct App {
     pub diff_state: DiffState,
     pub help_state: HelpState,
     pub summary_state: SummaryState,
+    /// Guided review plan loaded from `--plan-file`, when one was given.
+    pub review_plan: Option<ReviewPlan>,
+    pub tour_state: TourState,
     /// File-tree include/exclude filters and `/` search.
     pub file_filter: FileTreeFilter,
     pub command_buffer: String,
@@ -1681,6 +1684,19 @@ pub struct SummaryState {
     pub(crate) selection_needs_scroll: bool,
 }
 
+/// Scroll and selection state for the guided-review tour.
+#[derive(Debug, Default)]
+pub struct TourState {
+    pub selected: usize,
+    pub scroll_offset: usize,
+    pub viewport_height: usize,
+    pub total_lines: usize,
+    /// Flat step index of the step the user last jumped to.
+    pub current_step: Option<usize>,
+    #[allow(dead_code)]
+    pub(crate) selection_needs_scroll: bool,
+}
+
 /// Represents a comment location for deletion
 enum CommentLocation {
     Review {
@@ -1741,6 +1757,8 @@ pub struct AppStartupOptions<'a> {
     /// `ForgeRepository`. When `Some`, the canonical resolver short-circuits
     /// the `gh api` parent lookup and uses this value directly.
     pub repo_url_override: Option<ForgeRepository>,
+    /// Guided review plan from `--plan-file`, already loaded and validated.
+    pub review_plan: Option<ReviewPlan>,
 }
 
 impl AppStartupOptions<'_> {
