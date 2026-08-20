@@ -574,6 +574,13 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
         ]),
         Line::from(vec![
             Span::styled(
+                "  a         ",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("Ask the configured agent about the selection"),
+        ]),
+        Line::from(vec![
+            Span::styled(
                 "  Esc/v/V   ",
                 Style::default().add_modifier(Modifier::BOLD),
             ),
@@ -764,6 +771,27 @@ pub fn render_help(frame: &mut Frame, app: &mut App) {
                 Style::default().add_modifier(Modifier::BOLD),
             ),
             Span::raw("  Hide the tour step banner"),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                "  :ask      ",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("Ask the configured agent about the cursor line"),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                "  :ask show ",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("Reopen the latest agent response"),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                "  :ask cancel",
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(" Detach from a running agent request"),
         ]),
         Line::from(vec![
             Span::styled(

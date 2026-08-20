@@ -582,6 +582,11 @@ pub enum InputMode {
     Summary,
     /// Guided review tour panel driven by a `--plan-file` review plan.
     Tour,
+    /// Typing a question for the configured external agent (`:ask`,
+    /// visual-mode `a`).
+    AskAgent,
+    /// Scrollable full-screen view of the latest agent response.
+    AgentResponse,
     Confirm,
     CommitSelect,
     VisualSelect,
@@ -968,6 +973,52 @@ pub enum PrSubmitEvent {
     },
 }
 
+/// Diff location and code snippet an `:ask` question is about. Captured when
+/// the question input opens and consumed on submit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskContext {
+    /// Display path of the file the selection came from.
+    pub path: String,
+    pub range: LineRange,
+    pub side: LineSide,
+    /// Selected code, one line per selected row.
+    pub snippet: String,
+}
+
+/// In-flight agent request. `Some` while the background thread runs; drives
+/// the status-bar spinner. `generation` tags the request so `:ask cancel`
+/// can detach: a bumped counter makes the late result a discarded no-op.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentAskInFlight {
+    pub question: String,
+    pub path: String,
+    pub range: LineRange,
+    pub side: LineSide,
+    pub generation: u64,
+    pub started_at: Instant,
+}
+
+/// Result delivered from the agent background thread.
+#[derive(Debug)]
+pub enum AgentAskEvent {
+    Done {
+        /// Generation the request was spawned with; compared against the
+        /// current in-flight state so a detached request's result is dropped.
+        generation: u64,
+        result: std::result::Result<String, String>,
+    },
+}
+
+/// The latest completed agent exchange, reopened by `:ask show`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentExchange {
+    pub question: String,
+    pub path: String,
+    pub range: LineRange,
+    pub side: LineSide,
+    pub response: String,
+}
+
 /// Result delivered from the remote-thread fetch background thread. The PR
 /// diff is rendered as soon as it parses; threads land asynchronously and
 /// trigger a repaint via `poll_pr_threads_events`.
@@ -1275,6 +1326,27 @@ pub struct App {
     /// open-time head so the stale-head warning never fires; PR 6 may refresh
     /// it via a pre-submit `gh pr view` to power the warning.
     pub current_pr_head: Option<String>,
+
+    /// `[agent] command` from config, trimmed. `None` keeps the whole `:ask`
+    /// integration inert.
+    pub agent_command: Option<String>,
+    /// Question text being typed in `InputMode::AskAgent`.
+    pub ask_buffer: String,
+    /// Byte offset of the text cursor inside `ask_buffer`.
+    pub ask_cursor: usize,
+    /// What the open question input is about. `Some` only while composing.
+    pub ask_context: Option<AskContext>,
+    /// In-flight agent request. Drives the status-bar spinner and blocks a
+    /// second concurrent ask.
+    pub agent_ask_state: Option<AgentAskInFlight>,
+    /// Background-thread channel that delivers the agent's answer.
+    pub agent_ask_rx: Option<std::sync::mpsc::Receiver<AgentAskEvent>>,
+    /// Monotonic request counter. Bumped for every spawn and by `:ask cancel`
+    /// so a detached request's late result no longer matches anything.
+    pub agent_ask_generation: u64,
+    /// Latest completed exchange, reopened with `:ask show`.
+    pub last_agent_response: Option<AgentExchange>,
+
     /// Extended PR metadata rendered at the top of the diff view. Populated in PR mode.
     pub pr_info: Option<crate::forge::traits::PullRequestInfo>,
     /// Whether pull-request CI checks are fetched and rendered. Defaults to
@@ -1797,6 +1869,7 @@ impl AppStartupOptions<'_> {
     }
 }
 
+mod agent;
 mod annotations;
 mod comment_vim;
 mod comments;

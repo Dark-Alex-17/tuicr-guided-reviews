@@ -1,3 +1,4 @@
+mod agent_tests;
 mod change_status_tests;
 mod commit_scoped_comment_tests;
 mod commit_selection_tests;

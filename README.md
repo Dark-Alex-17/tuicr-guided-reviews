@@ -106,6 +106,16 @@ agent: `:tour` lists the plan's sections and steps, `Enter` jumps to a step's lo
 diff, `:tour next` / `:tour prev` walk the plan from anywhere, and a one-line banner above the
 diff narrates the current step (`:tour hide` dismisses it). Steps whose file is not part of the
 current diff warn instead of jumping.
+You can also ask an external agent about the code under review: configure a command in
+`config.toml`, then select lines in visual mode and press `a` (or run `:ask` on the cursor
+line), type a question, and tuicr pipes the question plus the selected code to the command's
+stdin and shows its stdout in a scrollable viewer (`:ask show` reopens it, `:ask cancel`
+detaches from a hung request):
+
+```toml
+[agent]
+command = "my-agent --answer-review-questions"
+```
 Auto-detects git, jj, or mercurial.
 
 ## How it compares

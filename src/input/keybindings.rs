@@ -52,6 +52,8 @@ pub enum Action {
     // Visual selection mode
     EnterVisualMode,
     AddRangeComment,
+    /// Ask the configured external agent about the visual selection (`a`).
+    AskAgent,
 
     // Session
     Quit,
@@ -168,6 +170,13 @@ pub fn map_key_to_action(key: KeyEvent, mode: InputMode, leader_key: char) -> Ac
         },
         InputMode::Summary => map_summary_mode(key),
         InputMode::Tour => map_tour_mode(key),
+        // The question input reuses the comment box's text-editing keys; the
+        // handler ignores comment-only actions like type cycling.
+        InputMode::AskAgent => map_comment_mode(key),
+        InputMode::AgentResponse => match map_help_mode(key) {
+            Action::EnterSearchMode | Action::SearchNext | Action::SearchPrev => Action::None,
+            action => action,
+        },
         InputMode::Confirm => map_confirm_mode(key),
         InputMode::CommitSelect => map_commit_select_mode(key),
         InputMode::VisualSelect => map_visual_mode(key),
@@ -535,6 +544,7 @@ fn map_visual_mode(key: KeyEvent) -> Action {
         (KeyCode::Char('k') | KeyCode::Up, KeyModifiers::NONE) => Action::CursorUp(1),
         (KeyCode::Char('c'), KeyModifiers::NONE) => Action::AddRangeComment,
         (KeyCode::Enter, KeyModifiers::NONE) => Action::AddRangeComment,
+        (KeyCode::Char('a'), KeyModifiers::NONE) => Action::AskAgent,
         (KeyCode::Char('y'), KeyModifiers::NONE) => Action::ExportToClipboard,
         (KeyCode::Esc, KeyModifiers::NONE) => Action::ExitMode,
         (KeyCode::Char('v') | KeyCode::Char('V'), _) => Action::ExitMode,
@@ -777,6 +787,51 @@ mod tests {
         assert_eq!(
             map_tour_mode(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL)),
             Action::HalfPageUp
+        );
+    }
+
+    #[test]
+    fn should_map_a_to_ask_agent_only_in_visual_mode() {
+        assert_eq!(map_visual_mode(key(KeyCode::Char('a'))), Action::AskAgent);
+        // Normal mode leaves lowercase `a` unbound; the ask trigger is
+        // deliberately visual-only.
+        assert_eq!(
+            map_normal_mode(key(KeyCode::Char('a')), DEFAULT_LEADER_KEY),
+            Action::None
+        );
+    }
+
+    #[test]
+    fn should_reuse_comment_and_help_key_maps_for_the_agent_modes() {
+        assert_eq!(
+            map_key_to_action(
+                key(KeyCode::Char('q')),
+                InputMode::AskAgent,
+                DEFAULT_LEADER_KEY
+            ),
+            Action::InsertChar('q'),
+            "typed characters must go into the question buffer"
+        );
+        assert_eq!(
+            map_key_to_action(key(KeyCode::Enter), InputMode::AskAgent, DEFAULT_LEADER_KEY),
+            Action::SubmitInput
+        );
+        assert_eq!(
+            map_key_to_action(
+                key(KeyCode::Char('j')),
+                InputMode::AgentResponse,
+                DEFAULT_LEADER_KEY
+            ),
+            Action::CursorDown(1)
+        );
+        // Search is help-only; the response viewer drops it like MessageDetails.
+        assert_eq!(
+            map_key_to_action(
+                key(KeyCode::Char('/')),
+                InputMode::AgentResponse,
+                DEFAULT_LEADER_KEY
+            ),
+            Action::None
         );
     }
 

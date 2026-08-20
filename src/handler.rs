@@ -92,6 +92,9 @@ const COMMAND_SPECS: &[CommandSpec] = &[
     CommandSpec::new(&["tour next"], CommandKind::TourNext),
     CommandSpec::new(&["tour prev"], CommandKind::TourPrev),
     CommandSpec::new(&["tour hide"], CommandKind::TourHide),
+    CommandSpec::new(&["ask"], CommandKind::Ask),
+    CommandSpec::new(&["ask show"], CommandKind::AskShow),
+    CommandSpec::new(&["ask cancel"], CommandKind::AskCancel),
     CommandSpec::new(
         &["comments unresolved"],
         CommandKind::Comments(PrCommentsVisibility::Unresolved),
@@ -141,6 +144,9 @@ enum CommandKind {
     TourNext,
     TourPrev,
     TourHide,
+    Ask,
+    AskShow,
+    AskCancel,
     Version,
     Update,
     SetWrap,
@@ -191,6 +197,7 @@ pub fn handle_mouse_event(app: &mut App, event: MouseEvent) {
                 InputMode::Help | InputMode::MessageDetails => handle_help_action(app, action),
                 InputMode::Summary => handle_summary_action(app, action),
                 InputMode::Tour => handle_tour_action(app, action),
+                InputMode::AgentResponse => handle_agent_response_action(app, action),
                 InputMode::CommitSelect | InputMode::Normal if over_commit_list => {
                     wheel_commit_list(app, scroll_up);
                 }
@@ -952,6 +959,22 @@ fn dispatch_command(app: &mut App, kind: CommandKind) -> CommandAfterDispatch {
             app.tour_hide_banner();
             CommandAfterDispatch::ExitCommandMode
         }
+        CommandKind::Ask => {
+            // See Help above: leave command mode before opening the question
+            // input so the common post-dispatch cleanup cannot clobber it.
+            app.exit_command_mode();
+            app.start_ask_from_cursor();
+            CommandAfterDispatch::KeepMode
+        }
+        CommandKind::AskShow => {
+            app.exit_command_mode();
+            app.show_agent_response();
+            CommandAfterDispatch::KeepMode
+        }
+        CommandKind::AskCancel => {
+            app.cancel_agent_ask();
+            CommandAfterDispatch::ExitCommandMode
+        }
         CommandKind::Version => {
             app.set_message(format!("tuicr v{}", env!("CARGO_PKG_VERSION")));
             CommandAfterDispatch::ExitCommandMode
@@ -1248,6 +1271,77 @@ pub fn handle_comment_action(app: &mut App, action: Action) {
     }
 }
 
+/// Handle actions while typing an `:ask` question. Mirrors the comment box's
+/// emacs-style editing on the dedicated ask buffer; comment-only actions
+/// (type cycling) are ignored.
+pub fn handle_ask_agent_action(app: &mut App, action: Action) {
+    match action {
+        Action::InsertChar(c) => {
+            app.ask_buffer.insert(app.ask_cursor, c);
+            app.ask_cursor += c.len_utf8();
+        }
+        Action::Paste(text) => {
+            let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+            app.ask_buffer.insert_str(app.ask_cursor, &normalized);
+            app.ask_cursor += normalized.len();
+        }
+        Action::DeleteChar => {
+            app.ask_cursor = delete_char_before(&mut app.ask_buffer, app.ask_cursor);
+        }
+        Action::DeleteWord => {
+            app.ask_cursor = delete_word_before(&mut app.ask_buffer, app.ask_cursor);
+        }
+        Action::ClearLine => {
+            app.ask_buffer.clear();
+            app.ask_cursor = 0;
+        }
+        Action::TextCursorLeft => {
+            app.ask_cursor = prev_char_boundary(&app.ask_buffer, app.ask_cursor);
+        }
+        Action::TextCursorRight => {
+            app.ask_cursor = next_char_boundary(&app.ask_buffer, app.ask_cursor);
+        }
+        Action::TextCursorLineStart => {
+            app.ask_cursor = comment_line_start(&app.ask_buffer, app.ask_cursor);
+        }
+        Action::TextCursorLineEnd => {
+            app.ask_cursor = comment_line_end(&app.ask_buffer, app.ask_cursor);
+        }
+        Action::TextCursorWordLeft => {
+            app.ask_cursor = comment_word_left(&app.ask_buffer, app.ask_cursor);
+        }
+        Action::TextCursorWordRight => {
+            app.ask_cursor = comment_word_right(&app.ask_buffer, app.ask_cursor);
+        }
+        Action::ExitMode => app.exit_ask_agent_mode(),
+        Action::SubmitInput => app.submit_ask_agent(),
+        Action::Quit => app.should_quit = true,
+        _ => {}
+    }
+}
+
+/// Handle actions in the agent response viewer (scrolling + close). Reuses
+/// the help overlay's scroll state, like MessageDetails.
+pub fn handle_agent_response_action(app: &mut App, action: Action) {
+    match action {
+        Action::CursorDown(n) => app.help_scroll_down(n),
+        Action::CursorUp(n) => app.help_scroll_up(n),
+        Action::HalfPageDown => app.help_scroll_down(app.help_state.viewport_height / 2),
+        Action::HalfPageUp => app.help_scroll_up(app.help_state.viewport_height / 2),
+        Action::PageDown => app.help_scroll_down(app.help_state.viewport_height),
+        Action::PageUp => app.help_scroll_up(app.help_state.viewport_height),
+        Action::GoToTop => app.help_scroll_to_top(),
+        Action::GoToBottom => app.help_scroll_to_bottom(),
+        Action::MouseScrollDown(n) => app.help_scroll_down(n),
+        Action::MouseScrollUp(n) => app.help_scroll_up(n),
+        // Esc, q, and ? all arrive as ToggleHelp from the shared help map;
+        // in this viewer they all mean "close".
+        Action::ToggleHelp => app.exit_agent_response(),
+        Action::Quit => app.should_quit = true,
+        _ => {}
+    }
+}
+
 /// Handle actions in Confirm mode (Y/N prompts)
 pub fn handle_confirm_action(app: &mut App, action: Action) {
     match action {
@@ -1459,6 +1553,7 @@ pub fn handle_visual_action(app: &mut App, action: Action) {
                 app.exit_visual_mode();
             }
         }
+        Action::AskAgent => app.start_ask_from_visual(),
         Action::ExportToClipboard => {
             match app.copy_visual_selection() {
                 Ok(0) => app.set_message("Nothing to copy"),

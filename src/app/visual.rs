@@ -2,9 +2,19 @@ use super::*;
 
 impl App {
     pub fn copy_visual_selection(&mut self) -> Result<usize> {
-        let Some(sel) = self.visual_selection else {
+        let Some(out) = self.visual_selection_text() else {
             return Ok(0);
         };
+        let count = out.chars().count();
+        crate::output::copy_text_to_clipboard(&out)
+            .map_err(|e| TuicrError::Clipboard(format!("{e}")))?;
+        Ok(count)
+    }
+
+    /// Text covered by the active visual selection, one line per selected
+    /// row. `None` when there is no selection or it covers no copyable text.
+    pub fn visual_selection_text(&self) -> Option<String> {
+        let sel = self.visual_selection?;
         let (start, end) = sel.ordered();
         let side = sel.anchor.side;
         let mut out = String::new();
@@ -25,13 +35,7 @@ impl App {
             out.push_str(&snippet);
             emitted += 1;
         }
-        if out.is_empty() {
-            return Ok(0);
-        }
-        let count = out.chars().count();
-        crate::output::copy_text_to_clipboard(&out)
-            .map_err(|e| TuicrError::Clipboard(format!("{e}")))?;
-        Ok(count)
+        (!out.is_empty()).then_some(out)
     }
 
     pub fn enter_visual_mode_at_cursor(&mut self) {

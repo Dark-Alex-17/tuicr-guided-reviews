@@ -156,6 +156,7 @@ editor back into the blocking behaviour.
 |-----|--------|
 | `j` / `k` | Extend selection down / up |
 | `c` / `Enter` | Create comment for selected range |
+| `a` | Ask the configured agent about the selection (see [Ask an agent](#ask-an-agent)) |
 | `Esc` / `v` / `V` | Cancel selection |
 
 ## Comment mode
@@ -199,6 +200,9 @@ In command mode,
 | `:tour` | Open/close the guided review tour panel (requires `--plan-file`) |
 | `:tour next` / `:tour prev` | Jump to the next / previous tour step |
 | `:tour hide` | Hide the tour step banner |
+| `:ask` | Ask the configured agent about the cursor line (requires `[agent] command`) |
+| `:ask show` | Reopen the latest agent response |
+| `:ask cancel` | Detach from a running agent request (the process is not killed) |
 | `:diff` | Toggle diff view (unified / side-by-side) |
 | `:vim` / `:novim` (`:set vim` / `:set novim`) | Enable/toggle/disable vim modal editing in the comment box (overrides `comment_vim`) |
 | `:commits` | Select commits to review |
@@ -249,6 +253,28 @@ marked reviewed. While a step is active, a one-line banner above the diff shows
 `Tour [i/N] <section> ▸ <subtitle>`; `:tour next` / `:tour prev` walk the plan from anywhere
 (no wrapping — tuicr warns at either end), and `:tour hide` dismisses the banner. Steps whose
 file is not part of the current diff warn instead of jumping.
+
+## Ask an agent
+
+With `[agent] command` set in `config.toml` (see [docs/CONFIG.md](CONFIG.md#agent)), select
+lines in visual mode and press `a` — or run `:ask` on the cursor line — to ask an external
+agent about that code. Type the question in the input box (`Enter` sends, `Shift-Enter`
+inserts a newline, `Esc` cancels); tuicr pipes a markdown payload (question, location, selected
+code, and the active tour step if any) to the command's stdin on a background thread and shows
+its stdout in a full-screen viewer once it answers. Without the config key, both triggers warn.
+
+Viewer keys:
+
+| Key | Action |
+|-----|--------|
+| `j` / `k` | Scroll down / up |
+| `Ctrl-d` / `Ctrl-u` | Half page down / up |
+| `g` / `G` | Jump to top / bottom |
+| `q` / `Esc` | Close, returning to the previous view |
+
+One request runs at a time (a spinner shows in the status bar). `:ask show` reopens the latest
+response; `:ask cancel` detaches from a hung request — the late result is discarded, but the
+agent process itself is not killed.
 
 ## Commit selection / review target selector
 

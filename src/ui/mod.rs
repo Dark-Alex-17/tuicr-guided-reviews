@@ -1,3 +1,4 @@
+pub mod agent_panel;
 pub mod app_layout;
 pub mod comment_navigator;
 pub mod comment_panel;

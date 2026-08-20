@@ -275,6 +275,8 @@ pub fn render_status_bar(frame: &mut Frame, app: &App, area: Rect) {
             InputMode::MessageDetails => " ERROR ".to_string(),
             InputMode::Summary => " SUMMARY ".to_string(),
             InputMode::Tour => " TOUR ".to_string(),
+            InputMode::AskAgent => " ASK ".to_string(),
+            InputMode::AgentResponse => " AGENT ".to_string(),
             InputMode::Confirm => " CONFIRM ".to_string(),
             InputMode::CommitSelect => " SELECT ".to_string(),
             InputMode::VisualSelect => {
@@ -323,6 +325,10 @@ pub fn render_status_bar(frame: &mut Frame, app: &App, area: Rect) {
                 InputMode::Tour => {
                     Cow::Borrowed("   j/k select \u{00b7} \u{21b5} jump \u{00b7} q/esc close")
                 }
+                InputMode::AskAgent => Cow::Borrowed(
+                    "   \u{21b5} send \u{00b7} shift-\u{21b5} newline \u{00b7} esc cancel",
+                ),
+                InputMode::AgentResponse => Cow::Borrowed("   j/k scroll \u{00b7} q/esc close"),
                 InputMode::Confirm => Cow::Borrowed("   y yes \u{00b7} n no"),
                 InputMode::CommitSelect => Cow::Borrowed(
                     "   j/k navigate \u{00b7} space select \u{00b7} \u{21b5} confirm \u{00b7} esc back",
@@ -398,6 +404,20 @@ pub fn render_status_bar(frame: &mut Frame, app: &App, area: Rect) {
     } else if let Some(range) = app.pr_range_reload_state.as_ref() {
         let glyph = crate::ui::selector::pr_open_spinner_glyph(range.started_at.elapsed());
         let content = format!(" {glyph} Loading range diff… ");
+        let width = content.chars().count();
+        (
+            Span::styled(
+                content,
+                Style::default()
+                    .fg(theme.message_info_fg)
+                    .bg(theme.message_info_bg)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            width,
+        )
+    } else if let Some(ask) = app.agent_ask_state.as_ref() {
+        let glyph = crate::ui::selector::pr_open_spinner_glyph(ask.started_at.elapsed());
+        let content = format!(" {glyph} Asking agent… ");
         let width = content.chars().count();
         (
             Span::styled(

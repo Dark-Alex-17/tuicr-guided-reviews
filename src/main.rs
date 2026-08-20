@@ -13,10 +13,11 @@ use tuicr::app::{self, App, AppStartupOptions, FocusedPanel, InputMode};
 use tuicr::cli::parse_cli_args;
 use tuicr::editor::{EditorCommand, EditorError, EditorLaunch, EditorSurface, EditorTarget};
 use tuicr::handler::{
-    handle_command_action, handle_comment_action, handle_comment_navigator_action,
-    handle_commit_select_action, handle_commit_selector_action, handle_confirm_action,
-    handle_diff_action, handle_file_list_action, handle_help_action, handle_mouse_event,
-    handle_search_action, handle_submit_action_picker_action, handle_submit_confirm_action,
+    handle_agent_response_action, handle_ask_agent_action, handle_command_action,
+    handle_comment_action, handle_comment_navigator_action, handle_commit_select_action,
+    handle_commit_selector_action, handle_confirm_action, handle_diff_action,
+    handle_file_list_action, handle_help_action, handle_mouse_event, handle_search_action,
+    handle_submit_action_picker_action, handle_submit_confirm_action,
     handle_submit_resolver_action, handle_summary_action, handle_tour_action, handle_visual_action,
 };
 use tuicr::input::{
@@ -258,6 +259,16 @@ fn main() -> anyhow::Result<()> {
                 {
                     app.username = username.to_string();
                 }
+                // Empty or whitespace-only commands leave `:ask` unconfigured.
+                if let Some(command) = cfg
+                    .agent
+                    .as_ref()
+                    .and_then(|agent| agent.command.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    app.agent_command = Some(command.to_string());
+                }
             }
             app
         }
@@ -425,16 +436,19 @@ fn main() -> anyhow::Result<()> {
         // its rx) still triggers a redraw with the applied result. While work
         // is pending we redraw every tick anyway so spinners animate.
         let pr_pending = app.has_pending_pr_work();
+        let agent_pending = app.agent_ask_state.is_some();
         app.poll_pr_load_events();
         app.poll_pr_open_events();
         app.poll_pr_reload_events();
         app.poll_pr_range_reload_events();
         app.poll_pr_threads_events();
         app.poll_pr_submit_events();
+        app.poll_agent_events();
         needs_redraw |= app.poll_editor_launches();
         needs_redraw |= app.poll_persisted_session_changes();
         needs_redraw |= app.poll_diff_watch_changes();
         needs_redraw |= pr_pending;
+        needs_redraw |= agent_pending;
 
         if needs_redraw {
             // Bracket the frame in a synchronized-output pair (CSI ?2026h/l)
@@ -502,6 +516,10 @@ fn main() -> anyhow::Result<()> {
                         // If in comment mode, cancel the comment first
                         if app.input_mode == InputMode::Comment {
                             app.exit_comment_mode();
+                        }
+                        // Same for an open `:ask` question input.
+                        if app.input_mode == InputMode::AskAgent {
+                            app.exit_ask_agent_mode();
                         }
 
                         if let Some(first_press) = pending_ctrl_c
@@ -809,6 +827,7 @@ fn main() -> anyhow::Result<()> {
                     let action = Action::Paste(text);
                     match app.input_mode {
                         InputMode::Comment => handle_comment_action(&mut app, action),
+                        InputMode::AskAgent => handle_ask_agent_action(&mut app, action),
                         InputMode::Command => handle_command_action(&mut app, action),
                         InputMode::Search => handle_search_action(&mut app, action),
                         InputMode::CommitSelect if app.pr_filter_editing() => {
@@ -848,6 +867,8 @@ fn dispatch_action(app: &mut App, action: Action) {
         InputMode::Help | InputMode::MessageDetails => handle_help_action(app, action),
         InputMode::Summary => handle_summary_action(app, action),
         InputMode::Tour => handle_tour_action(app, action),
+        InputMode::AskAgent => handle_ask_agent_action(app, action),
+        InputMode::AgentResponse => handle_agent_response_action(app, action),
         InputMode::Command => handle_command_action(app, action),
         InputMode::Search => handle_search_action(app, action),
         InputMode::Comment => handle_comment_action(app, action),

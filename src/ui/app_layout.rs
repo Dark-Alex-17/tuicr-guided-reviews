@@ -11,7 +11,8 @@ use crate::ui::file_list::render_file_list;
 use crate::ui::inline_commit_selector::render_inline_commit_selector;
 use crate::ui::selector::render_commit_select;
 use crate::ui::{
-    comment_panel, help_popup, status_bar, styles, submit_modals, summary_popup, tour_panel,
+    agent_panel, comment_panel, help_popup, status_bar, styles, submit_modals, summary_popup,
+    tour_panel,
 };
 
 const FILE_LIST_MIN_HEIGHT: u16 = 4;
@@ -26,6 +27,11 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 
     if app.input_mode == InputMode::MessageDetails {
         help_popup::render_message_details(frame, app);
+        return;
+    }
+
+    if app.input_mode == InputMode::AgentResponse {
+        agent_panel::render_agent_response(frame, app);
         return;
     }
 
@@ -81,6 +87,11 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     // Render confirm dialog if in confirm mode
     if app.input_mode == InputMode::Confirm {
         comment_panel::render_confirm_dialog(frame, app, "Copy review to clipboard?");
+    }
+
+    // Ask-agent question input.
+    if app.input_mode == InputMode::AskAgent {
+        agent_panel::render_ask_input(frame, app);
     }
 
     // Submit-flow modals.
