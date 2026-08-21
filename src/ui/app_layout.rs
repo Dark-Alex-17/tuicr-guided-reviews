@@ -124,15 +124,17 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 }
 
 fn render_main_content(frame: &mut Frame, app: &mut App, area: Rect) {
-    // Tour subtitle banner: a one-line strip above everything else while a
-    // tour step is active and the diff is interactive.
+    // Tour subtitle banner: an adaptive-height strip (up to four wrapped
+    // rows) above everything else while a tour step is active and the diff
+    // is interactive.
+    let banner_height = tour_panel::tour_banner_height(app, area.width);
     let area = if matches!(app.input_mode, InputMode::Normal | InputMode::VisualSelect)
-        && area.height > 1
-        && app.tour_banner().is_some()
+        && banner_height > 0
+        && area.height > banner_height
     {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
-            .constraints([Constraint::Length(1), Constraint::Min(0)])
+            .constraints([Constraint::Length(banner_height), Constraint::Min(0)])
             .split(area);
         tour_panel::render_tour_banner(frame, app, chunks[0]);
         chunks[1]

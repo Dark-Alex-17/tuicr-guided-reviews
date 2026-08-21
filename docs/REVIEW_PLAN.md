@@ -128,8 +128,9 @@ tuicr rejecting misspelled optional fields; only the required fields above are e
 - `:tour` opens/closes the tour panel listing sections and steps; `Enter` jumps to the selected
   step's file and anchor line in the diff. A `✓` marks steps whose file is already reviewed.
 - `:tour next` / `:tour prev` walk the plan in order from anywhere (no wrapping).
-- While a step is active, a one-line banner above the diff shows
-  `Tour [i/N] <section title> ▸ <subtitle>`; `:tour hide` dismisses it.
+- While a step is active, a banner above the diff shows
+  `Tour [i/N] <section title> ▸ <subtitle>`, wrapping across up to four lines; `:tour hide`
+  dismisses it.
 - The active tour step is included in the payload sent by the ask-agent feature (`:ask`), so an
   answering agent sees where in the tour the question was asked.
 

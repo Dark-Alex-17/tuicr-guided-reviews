@@ -11,11 +11,16 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph},
 };
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::{App, TourTarget};
 use crate::model::review_plan::PlanStep;
 use crate::ui::styles;
 use crate::ui::text_utils::wrap_spans;
+
+/// Cap on the banner's wrapped height; content past the last row is cut and
+/// marked with a trailing `…`.
+const TOUR_BANNER_MAX_LINES: usize = 4;
 
 struct TourRenderedLine {
     line: Line<'static>,
@@ -124,24 +129,79 @@ pub fn render_tour(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
-/// One-line strip above the diff showing the active step's subtitle:
-/// `Tour [i/N] <section title> ▸ <subtitle>`, truncated to the width.
-pub fn render_tour_banner(frame: &mut Frame, app: &App, area: Rect) {
+/// Wrapped banner rows for the active step at `width`, capped at
+/// [`TOUR_BANNER_MAX_LINES`]. When the wrap overflows the cap, the last row
+/// is truncated to leave room for a single `…` span marking the cut.
+fn tour_banner_rows(app: &App, width: u16) -> Vec<Line<'static>> {
     let Some(banner) = app.tour_banner() else {
-        return;
+        return Vec::new();
     };
-    let tag = format!(" Tour [{}/{}] ", banner.step_number, banner.step_count);
-    let available = (area.width as usize).saturating_sub(tag.chars().count());
-    let body: String = format!("{} ▸ {}", banner.section_title, banner.subtitle)
-        .chars()
-        .take(available)
-        .collect();
-    let line = Line::from(vec![
-        Span::styled(tag, styles::tour_banner_tag_style(&app.theme)),
-        Span::styled(body, styles::tour_banner_style(&app.theme)),
-    ]);
+    let spans = [
+        Span::styled(
+            format!(" Tour [{}/{}] ", banner.step_number, banner.step_count),
+            styles::tour_banner_tag_style(&app.theme),
+        ),
+        Span::styled(
+            format!("{} ▸ {}", banner.section_title, banner.subtitle),
+            styles::tour_banner_style(&app.theme),
+        ),
+    ];
+    let mut rows = wrap_spans(&spans, width as usize);
+    if rows.len() > TOUR_BANNER_MAX_LINES {
+        rows.truncate(TOUR_BANNER_MAX_LINES);
+        let last = rows.last_mut().expect("cap leaves at least one row");
+        let mut kept: Vec<Span> = Vec::new();
+        let mut remaining = (width as usize).saturating_sub(1);
+        for span in last.iter() {
+            if remaining == 0 {
+                break;
+            }
+            let span_width = span.content.width();
+            if span_width <= remaining {
+                kept.push(span.clone());
+                remaining -= span_width;
+            } else {
+                // Cut cell by cell so a wide character never straddles the
+                // boundary reserved for the ellipsis.
+                let mut truncated = String::new();
+                let mut current_width = 0;
+                for c in span.content.chars() {
+                    let char_width = UnicodeWidthChar::width(c).unwrap_or(0);
+                    if current_width + char_width > remaining {
+                        break;
+                    }
+                    truncated.push(c);
+                    current_width += char_width;
+                }
+                if !truncated.is_empty() {
+                    kept.push(Span::styled(truncated, span.style));
+                }
+                remaining = 0;
+            }
+        }
+        kept.push(Span::styled("…", styles::tour_banner_style(&app.theme)));
+        *last = kept;
+    }
+    rows.into_iter().map(Line::from).collect()
+}
+
+/// Height of the subtitle banner at `width`: 0 when no tour step is active,
+/// otherwise the wrapped row count, at most [`TOUR_BANNER_MAX_LINES`].
+pub fn tour_banner_height(app: &App, width: u16) -> u16 {
+    tour_banner_rows(app, width).len() as u16
+}
+
+/// Strip above the diff showing the active step's subtitle:
+/// `Tour [i/N] <section title> ▸ <subtitle>`, wrapped across up to
+/// [`TOUR_BANNER_MAX_LINES`] rows; overflow past the last row is replaced
+/// with a trailing `…`.
+pub fn render_tour_banner(frame: &mut Frame, app: &App, area: Rect) {
+    let rows = tour_banner_rows(app, area.width);
+    if rows.is_empty() {
+        return;
+    }
     frame.render_widget(
-        Paragraph::new(line).style(styles::tour_banner_style(&app.theme)),
+        Paragraph::new(rows).style(styles::tour_banner_style(&app.theme)),
         area,
     );
 }
@@ -503,6 +563,28 @@ mod tests {
         terminal.backend().buffer().clone()
     }
 
+    fn draw_banner(app: &App, width: u16, height: u16) -> Buffer {
+        let backend = TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend).expect("terminal");
+        terminal
+            .draw(|frame| render_tour_banner(frame, app, frame.area()))
+            .expect("draw banner");
+        terminal.backend().buffer().clone()
+    }
+
+    fn row_text(line: &Line<'_>) -> String {
+        line.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect()
+    }
+
+    fn set_first_step_text(app: &mut App, title: &str, subtitle: &str) {
+        let plan = app.review_plan.as_mut().expect("plan");
+        plan.sections[0].title = title.to_string();
+        plan.sections[0].steps[0].subtitle = subtitle.to_string();
+    }
+
     fn buffer_text(buffer: &Buffer) -> String {
         let mut output = String::new();
         for y in 0..buffer.area.height {
@@ -602,5 +684,93 @@ mod tests {
 
         let text = buffer_text(&draw_app(&mut app, 120, 24));
         assert!(!text.contains("Tour [1/3]"));
+    }
+
+    #[test]
+    fn short_banner_renders_as_a_single_line() {
+        let mut app = make_app(InputMode::Normal);
+        app.rebuild_annotations();
+        assert!(app.jump_to_plan_step(0));
+
+        assert_eq!(tour_banner_height(&app, 120), 1);
+        let buffer = draw_banner(&app, 120, 1);
+        let expected = format!(
+            "{:<120}\n",
+            " Tour [1/3] Act 1: The read path ▸ Handler mounts here"
+        );
+        assert_eq!(buffer_text(&buffer), expected);
+    }
+
+    #[test]
+    fn overlong_banner_caps_at_four_rows_with_an_ellipsis() {
+        let mut app = make_app(InputMode::Normal);
+        set_first_step_text(&mut app, "Act 1: The read path", &"verify ".repeat(43));
+        app.rebuild_annotations();
+        assert!(app.jump_to_plan_step(0));
+
+        let rows = tour_banner_rows(&app, 60);
+        assert_eq!(rows.len(), TOUR_BANNER_MAX_LINES);
+        assert_eq!(tour_banner_height(&app, 60), 4);
+        let last = row_text(&rows[3]);
+        assert!(last.ends_with('…'), "last row: {last:?}");
+    }
+
+    #[test]
+    fn wrapped_banner_keeps_all_content_under_the_cap() {
+        let mut app = make_app(InputMode::Normal);
+        set_first_step_text(
+            &mut app,
+            "Act 1: The read path",
+            "checks the resolver fallback and the cache warmup tailword",
+        );
+        app.rebuild_annotations();
+        assert!(app.jump_to_plan_step(0));
+
+        let rows = tour_banner_rows(&app, 60);
+        assert!((2..=3).contains(&rows.len()), "rows: {}", rows.len());
+        assert_eq!(tour_banner_height(&app, 60), rows.len() as u16);
+        let text: String = rows.iter().map(row_text).collect::<Vec<_>>().join("\n");
+        assert!(!text.contains('…'), "text: {text}");
+        assert!(text.contains("tailword"), "text: {text}");
+    }
+
+    #[test]
+    fn banner_wrapping_to_exactly_four_rows_has_no_ellipsis() {
+        let mut app = make_app(InputMode::Normal);
+        // At width 20 the tag, title, and separator fill 19 cells, so the
+        // unbroken 61-cell subtitle splits into 1 + 20 + 20 + 20 cells:
+        // exactly four rows, the last one full.
+        set_first_step_text(&mut app, "AAAA", &"B".repeat(61));
+        app.rebuild_annotations();
+        assert!(app.jump_to_plan_step(0));
+
+        let rows = tour_banner_rows(&app, 20);
+        assert_eq!(rows.len(), TOUR_BANNER_MAX_LINES);
+        assert_eq!(tour_banner_height(&app, 20), 4);
+        let text: String = rows.iter().map(row_text).collect();
+        assert!(!text.contains('…'), "text: {text}");
+    }
+
+    #[test]
+    fn banner_height_is_zero_without_an_active_step() {
+        let app = make_app(InputMode::Normal);
+        assert_eq!(tour_banner_height(&app, 120), 0);
+    }
+
+    #[test]
+    fn multi_row_banner_pushes_the_diff_below_it() {
+        let mut app = make_app(InputMode::Normal);
+        app.show_file_list = false;
+        set_first_step_text(&mut app, "Act 1: The read path", &"verify ".repeat(30));
+        app.rebuild_annotations();
+        assert!(app.jump_to_plan_step(0));
+
+        let h = tour_banner_height(&app, 80);
+        assert!(h > 1, "banner height: {h}");
+        let buffer = draw_app(&mut app, 80, 24);
+        let (_, banner_y) = find_text_cell(&buffer, "Tour [1/3]");
+        assert_eq!(banner_y, 1);
+        let (_, diff_y) = find_text_cell(&buffer, "line 1");
+        assert!(diff_y > h, "diff at {diff_y}, banner height {h}");
     }
 }

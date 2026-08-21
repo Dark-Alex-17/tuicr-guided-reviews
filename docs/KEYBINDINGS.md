@@ -249,10 +249,11 @@ Launch tuicr with `--plan-file review-plan.json` to load a review plan generated
 tool or agent. `:tour` opens the tour panel, which replaces the diff (like `:summary`) and lists
 the plan's sections and steps; `j`/`k` select a step, `Enter` jumps to the step's file and anchor
 line in the diff, and `q`/`Esc` return without jumping. A `✓` marks steps whose file is already
-marked reviewed. While a step is active, a one-line banner above the diff shows
-`Tour [i/N] <section> ▸ <subtitle>`; `:tour next` / `:tour prev` walk the plan from anywhere
-(no wrapping — tuicr warns at either end), and `:tour hide` dismisses the banner. Steps whose
-file is not part of the current diff warn instead of jumping.
+marked reviewed. While a step is active, a banner above the diff shows
+`Tour [i/N] <section> ▸ <subtitle>`, wrapping across up to four lines (longer content is
+ellipsized); `:tour next` / `:tour prev` walk the plan from anywhere (no wrapping — tuicr warns
+at either end), and `:tour hide` dismisses the banner. Steps whose file is not part of the
+current diff warn instead of jumping.
 
 The plan-file format itself is documented in [REVIEW_PLAN.md](REVIEW_PLAN.md).
 
