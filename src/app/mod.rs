@@ -15,7 +15,7 @@ use crate::forge::traits::{ForgeBackend, ForgeRepository};
 use crate::model::review::FileReview;
 use crate::model::{
     ClearScope, Comment, CommentType, DiffFile, DiffHunk, DiffLine, FileStatus, LineOrigin,
-    LineRange, LineSide, ReviewSession, SessionDiffSource,
+    LineRange, LineSide, ReviewPlan, ReviewSession, SessionDiffSource,
 };
 use crate::persistence::load_latest_session_for_context;
 use crate::review_store::{AddCommentRequest, CommentTarget, add_comment_to_session};
@@ -580,6 +580,13 @@ pub enum InputMode {
     MessageDetails,
     /// View of the active review's pending local-draft comments.
     Summary,
+    /// Guided review tour panel driven by a `--plan-file` review plan.
+    Tour,
+    /// Typing a question for the configured external agent (`:ask`,
+    /// visual-mode `a`).
+    AskAgent,
+    /// Scrollable full-screen view of the latest agent response.
+    AgentResponse,
     Confirm,
     CommitSelect,
     VisualSelect,
@@ -966,6 +973,52 @@ pub enum PrSubmitEvent {
     },
 }
 
+/// Diff location and code snippet an `:ask` question is about. Captured when
+/// the question input opens and consumed on submit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskContext {
+    /// Display path of the file the selection came from.
+    pub path: String,
+    pub range: LineRange,
+    pub side: LineSide,
+    /// Selected code, one line per selected row.
+    pub snippet: String,
+}
+
+/// In-flight agent request. `Some` while the background thread runs; drives
+/// the status-bar spinner. `generation` tags the request so `:ask cancel`
+/// can detach: a bumped counter makes the late result a discarded no-op.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentAskInFlight {
+    pub question: String,
+    pub path: String,
+    pub range: LineRange,
+    pub side: LineSide,
+    pub generation: u64,
+    pub started_at: Instant,
+}
+
+/// Result delivered from the agent background thread.
+#[derive(Debug)]
+pub enum AgentAskEvent {
+    Done {
+        /// Generation the request was spawned with; compared against the
+        /// current in-flight state so a detached request's result is dropped.
+        generation: u64,
+        result: std::result::Result<String, String>,
+    },
+}
+
+/// The latest completed agent exchange, reopened by `:ask show`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentExchange {
+    pub question: String,
+    pub path: String,
+    pub range: LineRange,
+    pub side: LineSide,
+    pub response: String,
+}
+
 /// Result delivered from the remote-thread fetch background thread. The PR
 /// diff is rendered as soon as it parses; threads land asynchronously and
 /// trigger a repaint via `poll_pr_threads_events`.
@@ -1128,6 +1181,9 @@ pub struct App {
     pub diff_state: DiffState,
     pub help_state: HelpState,
     pub summary_state: SummaryState,
+    /// Guided review plan loaded from `--plan-file`, when one was given.
+    pub review_plan: Option<ReviewPlan>,
+    pub tour_state: TourState,
     /// File-tree include/exclude filters and `/` search.
     pub file_filter: FileTreeFilter,
     pub command_buffer: String,
@@ -1270,6 +1326,27 @@ pub struct App {
     /// open-time head so the stale-head warning never fires; PR 6 may refresh
     /// it via a pre-submit `gh pr view` to power the warning.
     pub current_pr_head: Option<String>,
+
+    /// `[agent] command` from config, trimmed. `None` keeps the whole `:ask`
+    /// integration inert.
+    pub agent_command: Option<String>,
+    /// Question text being typed in `InputMode::AskAgent`.
+    pub ask_buffer: String,
+    /// Byte offset of the text cursor inside `ask_buffer`.
+    pub ask_cursor: usize,
+    /// What the open question input is about. `Some` only while composing.
+    pub ask_context: Option<AskContext>,
+    /// In-flight agent request. Drives the status-bar spinner and blocks a
+    /// second concurrent ask.
+    pub agent_ask_state: Option<AgentAskInFlight>,
+    /// Background-thread channel that delivers the agent's answer.
+    pub agent_ask_rx: Option<std::sync::mpsc::Receiver<AgentAskEvent>>,
+    /// Monotonic request counter. Bumped for every spawn and by `:ask cancel`
+    /// so a detached request's late result no longer matches anything.
+    pub agent_ask_generation: u64,
+    /// Latest completed exchange, reopened with `:ask show`.
+    pub last_agent_response: Option<AgentExchange>,
+
     /// Extended PR metadata rendered at the top of the diff view. Populated in PR mode.
     pub pr_info: Option<crate::forge::traits::PullRequestInfo>,
     /// Whether pull-request CI checks are fetched and rendered. Defaults to
@@ -1681,6 +1758,42 @@ pub struct SummaryState {
     pub(crate) selection_needs_scroll: bool,
 }
 
+/// Resolved diff location of one tour step. Absent when the step's file is
+/// not in the loaded diff or is hidden by the file-tree filters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TourTarget {
+    pub file_idx: usize,
+    /// New-side anchor line: the step's first hunk start, else the file's
+    /// first valid new-side line. `None` jumps to the file header only.
+    pub line: Option<u32>,
+}
+
+/// Step shown in the subtitle banner above the diff while touring.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TourBanner {
+    pub step_number: usize,
+    pub step_count: usize,
+    pub section_title: String,
+    pub subtitle: String,
+}
+
+/// Scroll and selection state for the guided-review tour.
+#[derive(Debug, Default)]
+pub struct TourState {
+    pub selected: usize,
+    pub scroll_offset: usize,
+    pub viewport_height: usize,
+    pub total_lines: usize,
+    /// Exclusive rendered-line ranges for each step, in flat step order.
+    pub item_ranges: Vec<(usize, usize)>,
+    /// Jump targets in the same order as `item_ranges`. A target is absent
+    /// when the step's file is not in the current diff or is filtered out.
+    pub targets: Vec<Option<TourTarget>>,
+    /// Flat step index of the step the user last jumped to.
+    pub current_step: Option<usize>,
+    pub(crate) selection_needs_scroll: bool,
+}
+
 /// Represents a comment location for deletion
 enum CommentLocation {
     Review {
@@ -1741,6 +1854,8 @@ pub struct AppStartupOptions<'a> {
     /// `ForgeRepository`. When `Some`, the canonical resolver short-circuits
     /// the `gh api` parent lookup and uses this value directly.
     pub repo_url_override: Option<ForgeRepository>,
+    /// Guided review plan from `--plan-file`, already loaded and validated.
+    pub review_plan: Option<ReviewPlan>,
 }
 
 impl AppStartupOptions<'_> {
@@ -1754,6 +1869,7 @@ impl AppStartupOptions<'_> {
     }
 }
 
+mod agent;
 mod annotations;
 mod comment_vim;
 mod comments;
@@ -1769,6 +1885,7 @@ mod reviewed;
 mod search;
 mod session;
 mod submit;
+mod tour;
 mod tree;
 mod visual;
 

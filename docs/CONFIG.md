@@ -59,6 +59,9 @@ comment_types = [
 [forge]
 comment_type_prefix = true
 
+[agent]
+command = "my-agent --answer-review-questions"
+
 [export]
 intro = "I reviewed your code and have the following comments. Please address them."
 scope_line = true
@@ -250,6 +253,30 @@ This module could use a doc comment
 ```
 
 This applies to inline line comments, file-level comments, and review-level comments pushed via `:submit`. The prefix works the same way on GitLab MR and Bitbucket PR submissions.
+
+## Agent
+
+Settings under the `[agent]` section wire up the ask-agent integration: select lines in visual
+mode and press `a` (or run `:ask` on the cursor line), type a question, and tuicr sends it to
+your command. Without this section the feature is inert — the triggers warn instead.
+
+```toml
+[agent]
+command = "my-agent --answer-review-questions"
+```
+
+| Key       | Default | Description                                                                                                                                          |
+| --------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `command` | (none)  | Command that answers `:ask` questions. Split with shell-like quoting rules but executed without a shell. Empty or whitespace-only values are ignored. |
+
+The command receives a markdown payload on **stdin** (the question, the file and line range, the
+selected code in a fence, and — while a tour step is active — the current tour section and step)
+and must print its answer as **plain text or markdown to stdout**. ANSI escape sequences are not
+interpreted and will render as garbage in the response viewer.
+
+One request runs at a time, with a spinner in the status bar. If the command hangs, `:ask cancel`
+detaches from it: the pending result is discarded, but the spawned process itself is **not
+killed** — clean up long-running agents yourself.
 
 ## Export
 

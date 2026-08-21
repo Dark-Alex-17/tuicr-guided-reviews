@@ -11,6 +11,20 @@ impl App {
         theme: Theme,
         comment_type_configs: Option<Vec<CommentTypeConfig>>,
         output_to_stdout: bool,
+        mut options: AppStartupOptions<'_>,
+    ) -> Result<Self> {
+        // `new_inner` consumes `options` whole, so pull the plan out first
+        // and attach it after every construction path has converged.
+        let review_plan = options.review_plan.take();
+        let mut app = Self::new_inner(theme, comment_type_configs, output_to_stdout, options)?;
+        app.review_plan = review_plan;
+        Ok(app)
+    }
+
+    fn new_inner(
+        theme: Theme,
+        comment_type_configs: Option<Vec<CommentTypeConfig>>,
+        output_to_stdout: bool,
         options: AppStartupOptions<'_>,
     ) -> Result<Self> {
         // `tuicr pr <target>` mode: enter PR review directly, skipping the
@@ -492,6 +506,8 @@ impl App {
             diff_state: DiffState::default(),
             help_state: HelpState::default(),
             summary_state: SummaryState::default(),
+            review_plan: None,
+            tour_state: TourState::default(),
             file_filter: FileTreeFilter::default(),
             command_buffer: String::new(),
             command_completion: None,
@@ -554,6 +570,14 @@ impl App {
             pr_submit_state: None,
             pr_submit_rx: None,
             current_pr_head: None,
+            agent_command: None,
+            ask_buffer: String::new(),
+            ask_cursor: 0,
+            ask_context: None,
+            agent_ask_state: None,
+            agent_ask_rx: None,
+            agent_ask_generation: 0,
+            last_agent_response: None,
             pr_info: None,
             show_pr_checks: false,
             show_pr_comments: true,

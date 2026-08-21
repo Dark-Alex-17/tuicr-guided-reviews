@@ -28,6 +28,8 @@ pub struct CliArgs {
     pub file_path: Option<String>,
     /// Whole-repo annotation mode.
     pub all_files: bool,
+    /// Path to a guided review plan JSON file.
+    pub plan_file: Option<String>,
     /// Direct PR target from `tuicr pr <target>`.
     pub pr_target: Option<String>,
     /// Override the GitHub repo used for PR operations.
@@ -114,6 +116,14 @@ struct TuiOptions {
         conflicts_with_all = ["path_filter", "revisions", "working_tree", "file_path"],
     )]
     all_files: bool,
+
+    /// Load a guided review plan from a JSON file.
+    #[arg(
+        long = "plan-file",
+        value_name = "PATH",
+        value_parser = non_empty_path
+    )]
+    plan_file: Option<String>,
 
     /// Output to stdout instead of clipboard when exporting.
     #[arg(long = "stdout", action = ArgAction::SetTrue)]
@@ -316,6 +326,7 @@ impl From<Cli> for CliArgs {
             path_filter: options.path_filter,
             file_path: options.file_path,
             all_files: options.all_files,
+            plan_file: options.plan_file,
             pr_target,
             repo_url: options.repo_url,
             review_command,
@@ -336,6 +347,7 @@ impl TuiOptions {
             || self.path_filter.is_some()
             || self.file_path.is_some()
             || self.all_files
+            || self.plan_file.is_some()
             || self.repo_url.is_some()
     }
 
@@ -350,6 +362,7 @@ impl TuiOptions {
             path_filter: later.path_filter.or(self.path_filter),
             file_path: later.file_path.or(self.file_path),
             all_files: self.all_files || later.all_files,
+            plan_file: later.plan_file.or(self.plan_file),
             repo_url: later.repo_url.or(self.repo_url),
         }
     }
@@ -675,6 +688,25 @@ mod tests {
     fn should_parse_all_files_long_flag() {
         let parsed = parse_for_test(&["tuicr", "--all-files"]).expect("parse should succeed");
         assert!(parsed.all_files);
+    }
+
+    #[test]
+    fn should_parse_plan_file_flag() {
+        let parsed =
+            parse_for_test(&["tuicr", "--plan-file", "plan.json"]).expect("parse should succeed");
+        assert_eq!(parsed.plan_file, Some("plan.json".to_string()));
+    }
+
+    #[test]
+    fn should_error_when_plan_file_equals_empty() {
+        let err = parse_for_test(&["tuicr", "--plan-file="]).expect_err("parse should fail");
+        assert_eq!(err.kind(), ErrorKind::ValueValidation);
+    }
+
+    #[test]
+    fn should_default_plan_file_to_none() {
+        let parsed = parse_for_test(&["tuicr"]).expect("parse should succeed");
+        assert_eq!(parsed.plan_file, None);
     }
 
     #[test]

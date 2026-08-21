@@ -329,6 +329,180 @@ impl App {
         self.summary_state.selection_needs_scroll = false;
     }
 
+    pub fn enter_tour_mode(&mut self) {
+        self.input_mode = InputMode::Tour;
+        self.tour_state.selected = self.tour_state.current_step.unwrap_or(0);
+        self.tour_state.scroll_offset = 0;
+        self.tour_state.item_ranges.clear();
+        self.tour_state.targets.clear();
+        self.tour_state.selection_needs_scroll = true;
+    }
+
+    pub fn exit_tour_mode(&mut self) {
+        self.input_mode = InputMode::Normal;
+        self.tour_state.item_ranges.clear();
+        self.tour_state.targets.clear();
+        self.tour_state.selection_needs_scroll = false;
+    }
+
+    pub(crate) fn update_tour_layout(
+        &mut self,
+        item_ranges: Vec<(usize, usize)>,
+        targets: Vec<Option<TourTarget>>,
+        total_lines: usize,
+        viewport_height: usize,
+    ) {
+        debug_assert_eq!(item_ranges.len(), targets.len());
+        let layout_changed = self.tour_state.item_ranges != item_ranges
+            || self.tour_state.viewport_height != viewport_height;
+        self.tour_state.item_ranges = item_ranges;
+        self.tour_state.targets = targets;
+        self.tour_state.total_lines = total_lines;
+        self.tour_state.viewport_height = viewport_height;
+
+        let step_count = self.tour_state.item_ranges.len();
+        if step_count == 0 {
+            self.tour_state.selected = 0;
+            self.tour_state.scroll_offset = 0;
+            self.tour_state.selection_needs_scroll = false;
+            return;
+        }
+
+        let clamped_selection = self.tour_state.selected.min(step_count.saturating_sub(1));
+        if clamped_selection != self.tour_state.selected || layout_changed {
+            self.tour_state.selection_needs_scroll = true;
+        }
+        self.tour_state.selected = clamped_selection;
+
+        if self.tour_state.selection_needs_scroll {
+            self.ensure_tour_selection_visible();
+        } else {
+            let max_offset = total_lines.saturating_sub(viewport_height);
+            self.tour_state.scroll_offset = self.tour_state.scroll_offset.min(max_offset);
+        }
+    }
+
+    pub fn tour_select_down(&mut self, steps: usize) {
+        let max_selection = self.tour_state.item_ranges.len().saturating_sub(1);
+        self.tour_state.selected = self
+            .tour_state
+            .selected
+            .saturating_add(steps)
+            .min(max_selection);
+        self.tour_state.selection_needs_scroll = true;
+        self.ensure_tour_selection_visible();
+    }
+
+    pub fn tour_select_up(&mut self, steps: usize) {
+        self.tour_state.selected = self.tour_state.selected.saturating_sub(steps);
+        self.tour_state.selection_needs_scroll = true;
+        self.ensure_tour_selection_visible();
+    }
+
+    fn ensure_tour_selection_visible(&mut self) {
+        let Some(&(start, end)) = self.tour_state.item_ranges.get(self.tour_state.selected) else {
+            return;
+        };
+        let viewport_height = self.tour_state.viewport_height;
+        if viewport_height == 0 {
+            return;
+        }
+
+        let selected_height = end.saturating_sub(start);
+        let viewport_end = self
+            .tour_state
+            .scroll_offset
+            .saturating_add(viewport_height);
+        if selected_height >= viewport_height || start < self.tour_state.scroll_offset {
+            self.tour_state.scroll_offset = start;
+        } else if end > viewport_end {
+            self.tour_state.scroll_offset = end.saturating_sub(viewport_height);
+        }
+
+        let max_offset = self.tour_state.total_lines.saturating_sub(viewport_height);
+        self.tour_state.scroll_offset = self.tour_state.scroll_offset.min(max_offset);
+        self.tour_state.selection_needs_scroll = false;
+    }
+
+    pub fn tour_scroll_down(&mut self, lines: usize) {
+        let max_offset = self
+            .tour_state
+            .total_lines
+            .saturating_sub(self.tour_state.viewport_height);
+        self.tour_state.scroll_offset = (self.tour_state.scroll_offset + lines).min(max_offset);
+        self.sync_tour_selection_to_viewport(true);
+    }
+
+    pub fn tour_scroll_up(&mut self, lines: usize) {
+        self.tour_state.scroll_offset = self.tour_state.scroll_offset.saturating_sub(lines);
+        self.sync_tour_selection_to_viewport(false);
+    }
+
+    pub fn tour_select_first(&mut self) {
+        self.tour_state.selected = 0;
+        self.tour_state.selection_needs_scroll = true;
+        self.ensure_tour_selection_visible();
+    }
+
+    pub fn tour_select_last(&mut self) {
+        self.tour_state.selected = self.tour_state.item_ranges.len().saturating_sub(1);
+        self.tour_state.selection_needs_scroll = true;
+        self.ensure_tour_selection_visible();
+    }
+
+    fn sync_tour_selection_to_viewport(&mut self, scrolling_down: bool) {
+        let viewport_start = self.tour_state.scroll_offset;
+        let viewport_end = viewport_start.saturating_add(self.tour_state.viewport_height);
+        let is_visible =
+            |(start, end): &(usize, usize)| *end > viewport_start && *start < viewport_end;
+        let current_selection = self.tour_state.selected;
+        let current_is_visible = self
+            .tour_state
+            .item_ranges
+            .get(current_selection)
+            .is_some_and(is_visible);
+        let visible_selection = if current_is_visible {
+            Some(current_selection)
+        } else if scrolling_down {
+            self.tour_state
+                .item_ranges
+                .iter()
+                .enumerate()
+                .skip(current_selection.saturating_add(1))
+                .find(|(_, range)| is_visible(range))
+                .map(|(idx, _)| idx)
+        } else {
+            self.tour_state
+                .item_ranges
+                .iter()
+                .enumerate()
+                .take(current_selection)
+                .rev()
+                .find(|(_, range)| is_visible(range))
+                .map(|(idx, _)| idx)
+        }
+        .or_else(|| self.tour_state.item_ranges.iter().position(is_visible));
+
+        if let Some(selected) = visible_selection {
+            self.tour_state.selected = selected;
+        } else if let Some((selected, &(start, _))) = self
+            .tour_state
+            .item_ranges
+            .iter()
+            .enumerate()
+            .find(|(_, (start, _))| *start >= viewport_start)
+        {
+            self.tour_state.selected = selected;
+            self.tour_state.scroll_offset = start;
+        } else if let Some((selected, &(_, end))) =
+            self.tour_state.item_ranges.iter().enumerate().next_back()
+        {
+            self.tour_state.selected = selected;
+            self.tour_state.scroll_offset = end.saturating_sub(self.tour_state.viewport_height);
+        }
+        self.tour_state.selection_needs_scroll = false;
+    }
+
     pub fn enter_confirm_mode(&mut self, action: ConfirmAction) {
         self.input_mode = InputMode::Confirm;
         self.pending_confirm = Some(action);

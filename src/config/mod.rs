@@ -34,6 +34,18 @@ impl Default for ForgeConfig {
     }
 }
 
+/// `[agent]` section settings for asking an external agent about selected
+/// diff lines (`:ask`, visual-mode `a`).
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct AgentConfig {
+    /// Command that answers questions. It receives a markdown payload on
+    /// stdin and must print plain text or markdown to stdout. The string is
+    /// split with shell-like quoting rules but executed without a shell.
+    /// Empty or whitespace-only values leave the feature unconfigured.
+    pub command: Option<String>,
+}
+
 const DEFAULT_EXPORT_INTRO: &str =
     "I reviewed your code and have the following comments. Please address them.";
 const DEFAULT_EXPORT_COMMENTS_HEADER: &str = "## Local tuicr Comments";
@@ -158,6 +170,9 @@ pub struct AppConfig {
     /// `[forge]` section settings. Always present; `None` means "no override"
     /// and downstream code should treat it as `ForgeConfig::default()`.
     pub forge: Option<ForgeConfig>,
+    /// `[agent]` section settings. `None` means the `:ask` agent integration
+    /// is unconfigured and stays inert.
+    pub agent: Option<AgentConfig>,
     /// `[export]` section settings. `None` means "no override"; downstream
     /// code should treat it as `ExportConfig::default()`.
     pub export: Option<ExportConfig>,
@@ -213,10 +228,13 @@ const KNOWN_KEYS: &[&str] = &[
     "single_file_view",
     "username",
     "forge",
+    "agent",
     "export",
 ];
 
 const FORGE_KNOWN_KEYS: &[&str] = &["comment_type_prefix"];
+
+const AGENT_KNOWN_KEYS: &[&str] = &["command"];
 
 const EXPORT_KNOWN_KEYS: &[&str] = &[
     "intro",
@@ -455,6 +473,9 @@ fn load_config_from_path(path: &Path) -> Result<ConfigLoadOutcome> {
         forge: table
             .get("forge")
             .and_then(|v| parse_forge(v, &mut warnings)),
+        agent: table
+            .get("agent")
+            .and_then(|v| parse_agent(v, &mut warnings)),
         export: table
             .get("export")
             .and_then(|v| parse_export(v, &mut warnings)),
@@ -499,6 +520,27 @@ fn parse_forge(value: &Value, warnings: &mut Vec<String>) -> Option<ForgeConfig>
     }
 
     if any_override { Some(cfg) } else { None }
+}
+
+/// Parse the `[agent]` section. Returns `Some` only when `command` is set,
+/// so an absent or empty section leaves the `:ask` integration inert.
+fn parse_agent(value: &Value, warnings: &mut Vec<String>) -> Option<AgentConfig> {
+    let Some(table) = value.as_table() else {
+        warnings.push("Warning: Config key 'agent' must be a table; ignoring value".to_string());
+        return None;
+    };
+
+    for key in table.keys() {
+        if !AGENT_KNOWN_KEYS.contains(&key.as_str()) {
+            warnings.push(format!(
+                "Warning: Unknown config key 'agent.{key}', ignoring"
+            ));
+        }
+    }
+
+    read_section_string(table, "agent", "command", warnings).map(|command| AgentConfig {
+        command: Some(command),
+    })
 }
 
 /// Parse the `[export]` section. Returns `Some` only when at least one
@@ -1581,6 +1623,55 @@ foo = "bar"
         assert_eq!(
             outcome.warnings[0],
             "Warning: Unknown config key 'forge.foo', ignoring"
+        );
+    }
+
+    // agent
+
+    #[test]
+    fn should_parse_agent_command() {
+        let outcome = parse_config(
+            r#"[agent]
+command = "my-agent --flag"
+"#,
+        );
+        let agent = outcome
+            .config
+            .as_ref()
+            .and_then(|cfg| cfg.agent.clone())
+            .expect("agent section should parse");
+        assert_eq!(agent.command.as_deref(), Some("my-agent --flag"));
+        assert!(outcome.warnings.is_empty());
+    }
+
+    #[test]
+    fn should_default_agent_to_none_when_section_is_empty_table() {
+        let outcome = parse_config("[agent]\n");
+        assert_eq!(
+            outcome.config.as_ref().and_then(|cfg| cfg.agent.clone()),
+            None
+        );
+        assert!(outcome.warnings.is_empty());
+    }
+
+    #[test]
+    fn should_warn_on_unknown_agent_keys() {
+        let outcome = parse_config(
+            r#"[agent]
+command = "my-agent"
+commandd = "typo"
+"#,
+        );
+        let agent = outcome
+            .config
+            .as_ref()
+            .and_then(|cfg| cfg.agent.clone())
+            .expect("agent section should parse");
+        assert_eq!(agent.command.as_deref(), Some("my-agent"));
+        assert_eq!(outcome.warnings.len(), 1);
+        assert_eq!(
+            outcome.warnings[0],
+            "Warning: Unknown config key 'agent.commandd', ignoring"
         );
     }
 
